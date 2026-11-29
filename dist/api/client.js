@@ -29,7 +29,7 @@ const API_5XX_DEFAULT_BODIES = [
  */
 function formatNetworkError(error, authToken) {
     const code = error.code;
-    let message = '';
+    let message;
     if (code === 'ETIMEDOUT') {
         message = createMarkdownError('Request Failed', { Code: code }, 'Connection timeout after 10 seconds.', ['Check your network connection.', 'Try again.']);
     }
@@ -63,7 +63,7 @@ function formatErrorWithDetails(title, baseMessage, statusCode, sanitizedBody, i
 function formatAuthError(statusCode, responseBody, authToken) {
     // Sanitize response body first to prevent token exposure
     const sanitizedBody = sanitizeToken(responseBody, authToken);
-    let message = '';
+    let message;
     if (statusCode === 401) {
         message = formatErrorWithDetails('Authentication Failed', 'Authentication failed. Please check your credentials.', statusCode, sanitizedBody, [AUTH_401_DEFAULT_BODY], ['Run `/connect` to re-authenticate.', 'Check if your subscription has expired.']);
     }
@@ -85,7 +85,7 @@ function formatAuthError(statusCode, responseBody, authToken) {
 function formatApiError(statusCode, responseBody, authToken) {
     // Sanitize response body first to prevent token exposure
     const sanitizedBody = sanitizeToken(responseBody, authToken);
-    let message = '';
+    let message;
     if (statusCode === 429) {
         message = formatErrorWithDetails('Rate Limited', 'Too many requests. Please try again later.', statusCode, sanitizedBody, [API_429_DEFAULT_BODY], ['Wait a moment and retry.']);
     }
