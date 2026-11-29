@@ -59,7 +59,7 @@ interface RequestOptions {
  */
 function formatNetworkError(error: NetworkError, authToken: string): Error {
   const code = error.code;
-  let message = '';
+  let message: string;
 
   if (code === 'ETIMEDOUT') {
     message = createMarkdownError(
@@ -114,7 +114,7 @@ function formatErrorWithDetails(
 function formatAuthError(statusCode: number, responseBody: string, authToken: string): Error {
   // Sanitize response body first to prevent token exposure
   const sanitizedBody = sanitizeToken(responseBody, authToken);
-  let message = '';
+  let message: string;
 
   if (statusCode === 401) {
     message = formatErrorWithDetails(
@@ -156,7 +156,7 @@ function formatAuthError(statusCode: number, responseBody: string, authToken: st
 function formatApiError(statusCode: number, responseBody: string, authToken: string): Error {
   // Sanitize response body first to prevent token exposure
   const sanitizedBody = sanitizeToken(responseBody, authToken);
-  let message = '';
+  let message: string;
 
   if (statusCode === 429) {
     message = formatErrorWithDetails(
