@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.1.1] - 2026-11-29
+
+### Maintenance
+
+- bump eslint from 8.57.1 to 10.15.0 (#27)
+
 ## [2.1.0] - 2026-11-28
 
 ### Added
