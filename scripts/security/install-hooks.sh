@@ -9,6 +9,15 @@
 # is the CI-side gitleaks gate.
 set -euo pipefail
 
+# The hooks plane is a development concern. Inside npm install/publish the
+# tree is a packed or cloned copy without a .git directory, and demanding
+# gitleaks there makes every consumer bootstrap a scanner it does not
+# need. Install the hooks only in the dev checkout context.
+if [ ! -d .git ]; then
+  echo "install-hooks: no .git directory (the packed/install context); the hooks plane is skipped"
+  exit 0
+fi
+
 if [ -n "${CI:-}" ]; then
   echo "CI detected; skipping hook install (gitleaks runs in security.yml)"
   exit 0
