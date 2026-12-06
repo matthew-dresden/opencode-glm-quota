@@ -210,6 +210,21 @@ describe('CODEOWNERS routes every path, and the guarded baseline paths explicitl
     assert.doesNotMatch(text, /this (file|change) (does not|doesn't) (change|make)/i);
   });
 
+  test('a broader path is listed before any narrower path inside it, because the last match wins', () => {
+    const patterns = parseCodeowners()
+      .map((rule) => rule.pattern)
+      .filter((pattern) => pattern !== '*');
+    const outOfOrder: string[] = [];
+    patterns.forEach((narrow, narrowAt) => {
+      patterns.forEach((broad, broadAt) => {
+        const contains = broad.endsWith('/') && narrow !== broad && narrow.startsWith(broad);
+        if (contains && broadAt > narrowAt) outOfOrder.push(`${broad} must come before ${narrow}`);
+      });
+    });
+    assert.deepEqual(outOfOrder, []);
+    assert.ok(patterns.indexOf('/scripts/') < patterns.indexOf('/scripts/security/'));
+  });
+
   test('every explicit rule names a path that exists in the repository', () => {
     const missing = parseCodeowners()
       .filter((rule) => rule.pattern !== '*')
@@ -267,8 +282,13 @@ describe('pull request template carries the verdict gate', () => {
   });
 
   for (const label of fillInLabels) {
-    test(`the Verdict gate has the fill-in label ${label}`, () => {
-      assert.ok(gate().includes(label));
+    test(`the Verdict gate has the fill-in label ${label} as a bullet, so each renders on its own line`, () => {
+      assert.ok(
+        gate()
+          .split('\n')
+          .some((line) => line === `- ${label}` || line.startsWith(`- ${label} `)),
+        `no "- ${label}" bullet in the Verdict gate`,
+      );
     });
   }
 
@@ -319,6 +339,25 @@ describe('README documents the repository controls without overstating them', ()
     const text = readmeSection();
     assert.match(text, /verdict-marker approval from an authorized actor/i);
     assert.match(text, /never green CI alone/i);
+  });
+
+  test('pins the README gate wording: process policy, the five judges, new commits void verdicts', () => {
+    const text = readmeSection();
+    assert.match(text, /This is process policy: a merge needs a registered verdict-marker approval/);
+    const stays = /A PR stays draft until ([^.]*)\./.exec(text)?.[1] ?? '';
+    assert.notEqual(stays, '', 'the stays-draft sentence is missing');
+    for (const judge of judges) {
+      assert.match(stays, new RegExp(`(?<![\\w-])${judge}(?![\\w-])`, 'i'), `${judge} judge missing`);
+    }
+    assert.match(stays, /judge verdicts all cover the current head$/);
+    assert.ok(text.includes('Any new commit voids prior verdicts.'));
+  });
+
+  test('does not say the required checks are listed, and never claims a verdict approval is enforced', () => {
+    const text = readmeSection();
+    assert.ok(text.includes('It does not say which of them are required;'));
+    assert.equal((text.match(/technically enforced/g) ?? []).length, 1);
+    assert.doesNotMatch(text, /(is|are|will be) (technically )?enforced by (branch protection|GitHub)/i);
   });
 
   test('makes no exhaustive claim about what branch protection enforces', () => {
@@ -427,8 +466,7 @@ describe('the CI test command runs this test file', () => {
 
   test('the npm test script runs the node test runner over a find that returns this file', () => {
     const script = testScript();
-    assert.match(script, /^tsx --test \$\(find /);
-    assert.doesNotMatch(script, /-not\s|!\s+-(path|name)|--exclude|--test-skip|--test-name-pattern/);
+    assert.match(script, /^tsx --test \$\(find tests -name '\*\.test\.ts' -type f\)$/);
     const findCommand = /\$\((find [^)]*)\)/.exec(script)?.[1];
     assert.ok(findCommand, 'no find command in the test script');
     const found = execFileSync('sh', ['-c', findCommand], { cwd: repoRoot, encoding: 'utf8' })
@@ -447,21 +485,37 @@ describe('the CI test command runs this test file', () => {
       .slice(1);
   };
 
+  /** The `key:` lines directly under a job id (4-space indent). */
+  const jobLevel = (file: string, jobId: string, key: RegExp): string[] =>
+    (jobBlocks(readFileSync(join(workflowDir, file), 'utf8')).get(jobId) ?? []).filter((line) =>
+      key.test(line),
+    );
+
   for (const [file, jobId] of [
     ['ci.yml', 'test'],
     ['main-validation.yml', 'validate'],
   ] as const) {
-    test(`${file} job ${jobId} runs npm test in an unconditional step`, () => {
+    test(`${file} job ${jobId} runs exactly npm test in a step with no if and no continue-on-error`, () => {
       const testStep = stepsOf(file, jobId).find((step) => /^\s+run: npm test\s*$/m.test(step));
       assert.ok(testStep, `no npm test step in ${file} job ${jobId}`);
-      assert.doesNotMatch(testStep, /^\s+if:/m);
+      assert.match(testStep, /^\s+shell: bash$/m);
+      assert.doesNotMatch(testStep, /^\s*(if|continue-on-error):/m);
+    });
+
+    test(`${file} job ${jobId} has no continue-on-error`, () => {
+      assert.deepEqual(jobLevel(file, jobId, /^ {4}continue-on-error:/), []);
     });
   }
 
-  test('the ci.yml test job itself is not conditional', () => {
-    const body = jobBlocks(readFileSync(join(workflowDir, 'ci.yml'), 'utf8')).get('test') ?? [];
-    assert.notEqual(body.length, 0);
-    assert.equal(body.filter((line) => /^ {4}if:/.test(line)).length, 0);
+  test('the ci.yml test job has no job-level if', () => {
+    assert.deepEqual(jobLevel('ci.yml', 'test', /^ {4}if:/), []);
+  });
+
+  test('the only job-level if on the main-validation.yml validate job is the release-commit skip', () => {
+    assert.deepEqual(
+      jobLevel('main-validation.yml', 'validate', /^ {4}if:/).map((line) => line.trim()),
+      ["if: needs.skip-check.outputs.should_skip != 'true'"],
+    );
   });
 });
 
@@ -512,6 +566,17 @@ describe('actionlint workflow reports on every pull request and runs a pinned, v
     const ids = jobLines.map((line) => /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line)?.[1]).filter(Boolean);
     assert.deepEqual(ids, ['actionlint']);
     assert.equal(jobLines.filter((line) => /^ {4}(name|if):/.test(line)).length, 0);
+  });
+
+  test('no step and no job is conditional or allowed to fail: no if and no continue-on-error anywhere', () => {
+    const steps = jobSteps(readWorkflow());
+    assert.ok(steps.length >= 3, 'expected checkout, install, and run steps');
+    for (const step of steps) {
+      assert.doesNotMatch(step, /^\s*(if|continue-on-error):/m, `conditional step: ${step.split('\n')[0]}`);
+    }
+    const jobBody = jobBlocks(readWorkflow()).get('actionlint') ?? [];
+    assert.equal(jobBody.filter((line) => /^ {4}(if|continue-on-error):/.test(line)).length, 0);
+    assert.doesNotMatch(readWorkflow(), /continue-on-error/);
   });
 
   test('runs on a GitHub-hosted ubuntu-latest runner', () => {
