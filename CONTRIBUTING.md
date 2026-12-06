@@ -191,8 +191,10 @@ tests/
 ├── error-handling/        # Error handling tests
 │   ├── network-errors.test.ts
 │   └── auth-errors.test.ts
-└── security/             # Security-focused tests
-    └── token-masking.test.ts
+├── security/             # Security-focused tests
+│   └── token-masking.test.ts
+└── repo-controls/        # CODEOWNERS, PR template, README, actionlint workflow
+    └── repo-controls.test.ts
 ```
 
 **Testing Best Practices:**
@@ -338,6 +340,12 @@ Brief description of changes
 - [ ] I have made corresponding changes to the documentation
 - [ ] My changes generate no new warnings
 ```
+
+The template in `.github/PULL_REQUEST_TEMPLATE.md` ends with a `## Verdict gate` section: a PR stays draft until the code, test, doc, security, and changes-manifest judge verdicts all cover the current head, and any new commit voids prior verdicts. This is process policy: a merge needs a registered verdict-marker approval from an authorized actor plus green required checks, never green CI alone. Which checks are required, and whether a verdict approval is technically enforced, is configured in the repository's branch protection settings, not by this repository's files. Fill in the `Head sha:`, `CI run (exact head):`, `Panel started:`, and `Judge session ids:` lines.
+
+### Automated Checks
+
+Every pull request runs the workflows in `.github/workflows/`: `ci.yml` (`pr-title`, `lint`, `build`, `test`, `license-check`, `tarball-check`, `version-immutability`), `security.yml` (`gitleaks`), and `actionlint.yml` (`actionlint`, which lints the workflow files themselves). Which checks are required is configured in the repository's branch protection settings. `.github/CODEOWNERS` routes review requests to the owner; see "Repository controls" in [README.md](README.md).
 
 ### Code Review Process
 
