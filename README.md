@@ -327,6 +327,12 @@ For detailed coding conventions, see [AGENTS.md](AGENTS.md).
 
 We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
+## Repository controls
+
+- **CODEOWNERS** (`.github/CODEOWNERS`): `@matthew-dresden` owns every path (`*`) and has explicit rules for these guarded paths: `.github/`, `package.json`, `package-lock.json`, `tsconfig.json`, `eslint.config.mjs`, `ci/`, `scripts/`, `.gitleaks.toml`, `githooks/`, and `scripts/security/`. CODEOWNERS routes review requests to the owner (GitHub does not request a review from a pull request's own author); the security kit is described in [`scripts/security/README.md`](./scripts/security/README.md). It blocks a merge only when "Require review from Code Owners" is enabled in branch protection, a setting configured outside this repository's files. A test (`tests/repo-controls/repo-controls.test.ts`) fails if an explicit rule names a path that no longer exists.
+- **Pull request template** (`.github/PULL_REQUEST_TEMPLATE.md`): its `## Verdict gate` section. A PR stays draft until the code, test, doc, security, and changes-manifest judge verdicts all cover the current head. Any new commit voids prior verdicts. This is process policy: a merge needs a registered verdict-marker approval from an authorized actor plus green required checks, never green CI alone. The marker registry is declared by the repository owner, not by this repository. Which checks are required, and whether a verdict approval is technically enforced, is configured in the repository's branch protection settings, not by this repository's files.
+- **Status checks this repository's workflows report on a pull request**: `pr-title`, `lint`, `build`, `test`, `license-check`, `tarball-check`, and `version-immutability` (from `.github/workflows/ci.yml`; `version-immutability` is skipped for release-bot PRs), `gitleaks` (from `.github/workflows/security.yml`), `actionlint` (from `.github/workflows/actionlint.yml`, which runs on every pull request with no path filter so it always reports), `enable-automerge` (from `.github/workflows/automerge.yml`; skipped for draft and Dependabot PRs), and `dependabot-auto-merge` (from `.github/workflows/dependabot-auto-merge.yml`; skipped unless the PR is a non-draft Dependabot PR). This list does not say which of them are required; that is configured in branch protection settings.
+
 ## License
 
 Apache-2.0 — see [LICENSE](LICENSE). Upstream MIT attribution is retained in

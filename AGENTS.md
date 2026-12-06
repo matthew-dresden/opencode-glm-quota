@@ -57,21 +57,33 @@ This project uses GitHub Actions for automated CI/CD.
 ### CI Workflow (Automatic)
 
 **Triggers:**
-- Push to `main` branch
-- Pull requests to `main` branch
+- Pull requests (`.github/workflows/ci.yml`)
 
-**What It Does:**
-- Tests code on multiple Node.js versions (18.x, 20.x, 22.x)
-- Runs linting (`npm run lint`)
-- Builds TypeScript (`npm run build`)
-- Runs all tests (`npm test`)
-- Validates documentation links
-- Uploads test coverage artifacts
+**What It Does (one job each, all on Node.js 20):**
+- `pr-title`: validates the PR title as a conventional commit
+- `lint`: `npm run lint`
+- `build`: `npm run compile`
+- `test`: `npm test`
+- `license-check`: license and NOTICE compliance
+- `tarball-check`: tarball allowlist and leak gates
+- `version-immutability`: the `package.json` version is owned by release automation (skipped for release-bot PRs)
+
+**Other workflows that report on a pull request:**
+- `gitleaks` (`security.yml`): full-history secret scan
+- `actionlint` (`actionlint.yml`): lints every workflow file with a pinned, checksum-verified actionlint; runs on every pull request with no path filter, so it always reports
+- `enable-automerge` / `dependabot-auto-merge` (`automerge.yml`, `dependabot-auto-merge.yml`): auto-merge enablement; skipped for drafts and for the wrong author
+
+Which checks are required is configured in the repository's branch protection settings, not by these files.
 
 **View Results:**
 - Check the "Actions" tab in GitHub repository
 - Green checkmark ✅ = All tests passed
 - Red X ❌ = Something failed (check logs)
+
+### Pull Requests and Code Owners
+
+- `.github/CODEOWNERS` routes review requests to the owner; it blocks a merge only when "Require review from Code Owners" is enabled in branch protection, a setting configured outside this repository's files. `tests/repo-controls/repo-controls.test.ts` checks it.
+- The PR template ends with a `## Verdict gate`: a PR stays draft until the code, test, doc, security, and changes-manifest judge verdicts cover the current head, and any new commit voids prior verdicts. A merge needs a registered verdict-marker approval from an authorized actor plus green required checks, never green CI alone.
 
 ### Publish Workflow (On Release)
 
