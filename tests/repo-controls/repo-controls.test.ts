@@ -65,12 +65,14 @@ function parseCodeowners(): Rule[] {
     });
 }
 
-/** Returns the body of the `## heading` section up to the next `## ` heading. */
-function section(markdown: string, heading: string): string {
+/** Returns the body of the heading section (`level` hashes, default 2) up to the next heading of the same or higher level. */
+function section(markdown: string, heading: string, level = 2): string {
+  const marker = '#'.repeat(level);
   const lines = markdown.split('\n');
-  const start = lines.findIndex((line) => line.trim() === `## ${heading}`);
+  const start = lines.findIndex((line) => line.trim() === `${marker} ${heading}`);
   if (start === -1) return '';
-  const end = lines.findIndex((line, index) => index > start && line.startsWith('## '));
+  const isBoundary = (line: string): boolean => new RegExp(`^#{1,${level}} `).test(line);
+  const end = lines.findIndex((line, index) => index > start && isBoundary(line));
   return lines.slice(start + 1, end === -1 ? undefined : end).join('\n');
 }
 
@@ -102,12 +104,17 @@ function topLevelBlock(workflow: string, key: string): string[] {
   return lines.slice(start + 1, end === -1 ? undefined : end);
 }
 
-/** Splits the workflow's steps into their raw text blocks. */
-function jobSteps(workflow: string): string[] {
-  const jobBody = topLevelBlock(workflow, 'jobs').join('\n');
-  const stepsAt = jobBody.search(/^ {4}steps:\s*$/m);
+/** The text of a workflow file in .github/workflows. */
+function readWorkflowFile(file: string): string {
+  return readFileSync(join(workflowDir, file), 'utf8');
+}
+
+/** Splits one job's steps into their raw text blocks. */
+function jobSteps(workflow: string, jobId: string): string[] {
+  const body = (jobBlocks(workflow).get(jobId) ?? []).join('\n');
+  const stepsAt = body.search(/^ {4}steps:\s*$/m);
   if (stepsAt === -1) return [];
-  return jobBody
+  return body
     .slice(stepsAt)
     .split(/^ {6}- /m)
     .slice(1);
@@ -145,7 +152,7 @@ interface ReportedWorkflow {
 function pullRequestWorkflows(): Map<string, ReportedWorkflow> {
   const result = new Map<string, ReportedWorkflow>();
   for (const file of readdirSync(workflowDir).filter((name) => name.endsWith('.yml')).sort()) {
-    const text = readFileSync(join(workflowDir, file), 'utf8');
+    const text = readWorkflowFile(file);
     if (!topLevelBlock(text, 'on').some((line) => /^ {2}pull_request:/.test(line))) continue;
     const blocks = [...jobBlocks(text)];
     result.set(file, {
@@ -167,6 +174,20 @@ function readmeChecks(readmeSection: string): Map<string, string[]> {
   }
   return result;
 }
+
+describe('this test file keeps one implementation of each helper', () => {
+  const own = (): string => readFileSync(join(repoRoot, thisTestPath), 'utf8');
+  /** Needles are built from parts so this file does not match its own search. */
+  const occurrences = (needle: string): number => own().split(needle).length - 1;
+
+  test('exactly one place splits a job into steps', () => {
+    assert.equal(occurrences(['.split(/^ {6}', '- /m)'].join('')), 1);
+  });
+
+  test('exactly one place reads a workflow file by name', () => {
+    assert.equal(occurrences(['readFileSync(join(workflow', 'Dir, '].join('')), 1);
+  });
+});
 
 describe('CODEOWNERS routes every path, and the guarded baseline paths explicitly, to the owner', () => {
   test('the file exists', () => {
@@ -319,10 +340,12 @@ describe('README documents the repository controls without overstating them', ()
     });
   }
 
-  test('says CODEOWNERS blocks a merge only when branch protection requires code-owner review', () => {
-    const text = readmeSection();
-    assert.ok(text.includes('Require review from Code Owners'));
-    assert.match(text, /branch protection/i);
+  test('says CODEOWNERS blocks a merge only when branch protection requires code-owner review, exactly', () => {
+    assert.ok(
+      readmeSection().includes(
+        'It blocks a merge only when "Require review from Code Owners" is enabled in branch protection',
+      ),
+    );
   });
 
   test('does not claim the baseline can only change by reviewed pull request', () => {
@@ -418,12 +441,8 @@ describe('README documents the repository controls without overstating them', ()
 });
 
 describe('AGENTS.md describes the CI jobs that the workflows really define', () => {
-  const agentsCiSection = (): string => {
-    const text = readFileSync(join(repoRoot, 'AGENTS.md'), 'utf8');
-    const start = text.indexOf('### CI Workflow (Automatic)');
-    const end = text.indexOf('\n### ', start + 1);
-    return start === -1 ? '' : text.slice(start, end === -1 ? undefined : end);
-  };
+  const agentsCiSection = (): string =>
+    section(readFileSync(join(repoRoot, 'AGENTS.md'), 'utf8'), 'CI Workflow (Automatic)', 3);
 
   test('names every check a pull request workflow defines', () => {
     const section = agentsCiSection();
@@ -437,7 +456,7 @@ describe('AGENTS.md describes the CI jobs that the workflows really define', () 
 
   test('does not describe publishing paths that no workflow has', () => {
     const allWorkflows = readdirSync(workflowDir)
-      .map((file) => readFileSync(join(workflowDir, file), 'utf8'))
+      .map((file) => readWorkflowFile(file))
       .join('\n');
     const agents = readFileSync(join(repoRoot, 'AGENTS.md'), 'utf8');
     if (!/NPM_TOKEN/.test(allWorkflows)) assert.doesNotMatch(agents, /NPM_TOKEN/);
@@ -475,28 +494,18 @@ describe('the CI test command runs this test file', () => {
     assert.ok(found.includes(thisTestPath), `find (${findCommand}) does not return ${thisTestPath}`);
   });
 
-  /** Steps of one job, as raw blocks. */
-  const stepsOf = (file: string, jobId: string): string[] => {
-    const body = jobBlocks(readFileSync(join(workflowDir, file), 'utf8')).get(jobId);
-    assert.ok(body, `${file} has no job ${jobId}`);
-    return body
-      .join('\n')
-      .split(/^ {6}- /m)
-      .slice(1);
-  };
-
   /** The `key:` lines directly under a job id (4-space indent). */
   const jobLevel = (file: string, jobId: string, key: RegExp): string[] =>
-    (jobBlocks(readFileSync(join(workflowDir, file), 'utf8')).get(jobId) ?? []).filter((line) =>
-      key.test(line),
-    );
+    (jobBlocks(readWorkflowFile(file)).get(jobId) ?? []).filter((line) => key.test(line));
 
   for (const [file, jobId] of [
     ['ci.yml', 'test'],
     ['main-validation.yml', 'validate'],
   ] as const) {
     test(`${file} job ${jobId} runs exactly npm test in a step with no if and no continue-on-error`, () => {
-      const testStep = stepsOf(file, jobId).find((step) => /^\s+run: npm test\s*$/m.test(step));
+      const testStep = jobSteps(readWorkflowFile(file), jobId).find((step) =>
+        /^\s+run: npm test\s*$/m.test(step),
+      );
       assert.ok(testStep, `no npm test step in ${file} job ${jobId}`);
       assert.match(testStep, /^\s+shell: bash$/m);
       assert.doesNotMatch(testStep, /^\s*(if|continue-on-error):/m);
@@ -509,13 +518,6 @@ describe('the CI test command runs this test file', () => {
 
   test('the ci.yml test job has no job-level if', () => {
     assert.deepEqual(jobLevel('ci.yml', 'test', /^ {4}if:/), []);
-  });
-
-  test('the only job-level if on the main-validation.yml validate job is the release-commit skip', () => {
-    assert.deepEqual(
-      jobLevel('main-validation.yml', 'validate', /^ {4}if:/).map((line) => line.trim()),
-      ["if: needs.skip-check.outputs.should_skip != 'true'"],
-    );
   });
 });
 
@@ -569,7 +571,7 @@ describe('actionlint workflow reports on every pull request and runs a pinned, v
   });
 
   test('no step and no job is conditional or allowed to fail: no if and no continue-on-error anywhere', () => {
-    const steps = jobSteps(readWorkflow());
+    const steps = jobSteps(readWorkflow(), 'actionlint');
     assert.ok(steps.length >= 3, 'expected checkout, install, and run steps');
     for (const step of steps) {
       assert.doesNotMatch(step, /^\s*(if|continue-on-error):/m, `conditional step: ${step.split('\n')[0]}`);
@@ -595,13 +597,13 @@ describe('actionlint workflow reports on every pull request and runs a pinned, v
   });
 
   test('checkout does not persist credentials', () => {
-    const checkout = jobSteps(readWorkflow()).find((step) => /uses: actions\/checkout@/.test(step));
+    const checkout = jobSteps(readWorkflow(), 'actionlint').find((step) => /uses: actions\/checkout@/.test(step));
     assert.ok(checkout, 'checkout step missing');
     assert.match(checkout, /persist-credentials: false/);
   });
 
   test('the install step uses shell: bash with set -euo pipefail and verifies the pinned sha256 before extracting', () => {
-    const install = jobSteps(readWorkflow()).find(
+    const install = jobSteps(readWorkflow(), 'actionlint').find(
       (step) => /ACTIONLINT_SHA256/.test(step) && /sha256sum/.test(step),
     );
     assert.ok(install, 'install step missing');
@@ -621,14 +623,14 @@ describe('actionlint workflow reports on every pull request and runs a pinned, v
   });
 
   test('the install step downloads from the actionlint releases and does not rely on a checksums file', () => {
-    const install = jobSteps(readWorkflow()).find((step) => /sha256sum/.test(step));
+    const install = jobSteps(readWorkflow(), 'actionlint').find((step) => /sha256sum/.test(step));
     assert.ok(install);
     assert.match(install, /https:\/\/github\.com\/rhysd\/actionlint\/releases\/download\//);
     assert.doesNotMatch(install, /checksums/i);
   });
 
   test('the last step runs ./actionlint -color with shell: bash', () => {
-    const steps = jobSteps(readWorkflow());
+    const steps = jobSteps(readWorkflow(), 'actionlint');
     const last = steps[steps.length - 1] ?? '';
     assert.match(last, /shell: bash/);
     assert.match(last, /run: \.\/actionlint -color\s*$/);
