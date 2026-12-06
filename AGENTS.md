@@ -59,7 +59,7 @@ This project uses GitHub Actions for automated CI/CD.
 **Triggers:**
 - Pull requests (`.github/workflows/ci.yml`)
 
-**What It Does (one job each, all on Node.js 20):**
+**What It Does (one job each; the jobs that install Node use Node.js 20):**
 - `pr-title`: validates the PR title as a conventional commit
 - `lint`: `npm run lint`
 - `build`: `npm run compile`
@@ -85,43 +85,17 @@ Which checks are required is configured in the repository's branch protection se
 - `.github/CODEOWNERS` routes review requests to the owner; it blocks a merge only when "Require review from Code Owners" is enabled in branch protection, a setting configured outside this repository's files. `tests/repo-controls/repo-controls.test.ts` checks it.
 - The PR template ends with a `## Verdict gate`: a PR stays draft until the code, test, doc, security, and changes-manifest judge verdicts cover the current head, and any new commit voids prior verdicts. A merge needs a registered verdict-marker approval from an authorized actor plus green required checks, never green CI alone.
 
-### Publish Workflow (On Release)
+### Release Workflows
 
-**Triggers:**
-- GitHub release published
-
-**What It Does:**
-- Builds, tests, and lints code
-- Publishes package to npm with provenance
-- Publishes package to GitHub Packages as scoped package (`@<repo-owner>/opencode-glm-quota`)
-- Creates release artifacts
-
-**Setup Required:**
-1. Create npm automation token at https://www.npmjs.com/settings/tokens
-2. Add `NPM_TOKEN` to GitHub repository secrets:
-   - Go to Settings → Secrets and variables → Actions
-   - Create secret: `NPM_TOKEN`
-   - Value: Your npm automation token
-
-**How to Publish:**
-```bash
-# Using GitHub CLI
-gh release create v1.0.0 --generate-notes
-
-# Or via GitHub web UI:
-# 1. Go to Releases → Create new release
-# 2. Enter version tag (e.g., v1.0.0)
-# 3. Add release notes
-# 4. Click "Publish release"
-```
-
-The workflow automatically publishes to npm and GitHub Packages when a release is created.
+- `main-validation.yml` (push to `main`): `skip-check` detects a release commit; `validate` runs lint, compile, `npm test`, the license check, and the tarball check; `release-pr` calculates the next version and opens a release PR.
+- `tag-release.yml` (push to `main`, or manual `workflow_dispatch`): the `tag` job tags a merged release commit and creates the GitHub release from `CHANGELOG.md`.
+- `publish` (in `tag-release.yml`) is the only registry-publish path. It runs only on a manual `workflow_dispatch` when the repository variable `REGISTRY_READY` is `'true'`, and publishes to GitHub Packages with `GITHUB_TOKEN`. Nothing publishes to npm.
 
 ### CI Status Badge
 
 The README includes a CI status badge that shows the current build status:
 ```
-[![Build Status](https://github.com/guyinwonder168/opencode-glm-quota/workflows/CI/badge.svg)]
+[![Build Status](https://github.com/matthew-dresden/opencode-glm-quota/actions/workflows/ci.yml/badge.svg)]
 ```
 
 This badge updates automatically with each commit.
@@ -554,16 +528,14 @@ Always run these before pushing:
 
 **CI/CD Verification:**
 After pushing, verify GitHub Actions workflow:
-5. Check CI workflow runs successfully in GitHub Actions tab
-6. Verify all Node.js versions (18, 20, 22) pass tests
-7. Confirm documentation validation passes
+5. Check the CI workflow runs successfully in the GitHub Actions tab
+6. Check the remaining pull request checks (`gitleaks`, `actionlint`) pass
 
 **Before Publishing:**
-Before creating a GitHub release:
+Releases are cut by automation:
 8. All CI checks must pass
-9. Update version in package.json (if exists)
-10. Update CHANGELOG.md with changes
-11. Create GitHub release (workflow publishes to npm and GitHub Packages automatically)
+9. Do not edit the `package.json` version or `CHANGELOG.md` by hand; the release PR updates them (`version-immutability` fails a PR that changes the version)
+10. Merge the release PR that `main-validation.yml` opens; `tag-release.yml` then tags and creates the GitHub release
 
 ## Common Pitfalls
 - ❌ Adding "Bearer " prefix to Authorization header

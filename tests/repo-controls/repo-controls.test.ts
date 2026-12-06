@@ -8,8 +8,9 @@
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -39,29 +40,10 @@ const guardedPaths = [
 const fillInLabels = ['Head sha:', 'CI run (exact head):', 'Panel started:', 'Judge session ids:'];
 const judges = ['code', 'test', 'doc', 'security', 'changes-manifest'];
 
-/** Every check name the workflows in this repository report on a pull request. */
-const reportedChecks = [
-  'pr-title',
-  'lint',
-  'build',
-  'test',
-  'license-check',
-  'tarball-check',
-  'version-immutability',
-  'gitleaks',
-  'actionlint',
-  'enable-automerge',
-  'dependabot-auto-merge',
-];
+const workflowDir = join(repoRoot, '.github/workflows');
 
-/** Workflows whose job ids are the PR check names listed in reportedChecks. */
-const reportingWorkflows = [
-  'ci.yml',
-  'security.yml',
-  'actionlint.yml',
-  'automerge.yml',
-  'dependabot-auto-merge.yml',
-];
+/** Repo-relative path of this test file, as the README and the CI wiring name it. */
+const thisTestPath = 'tests/repo-controls/repo-controls.test.ts';
 
 /** SHA-256 of the pinned actionlint v1.7.12 linux_amd64 release tarball. */
 const actionlintSha256 = '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8';
@@ -129,6 +111,61 @@ function jobSteps(workflow: string): string[] {
     .slice(stepsAt)
     .split(/^ {6}- /m)
     .slice(1);
+}
+
+/** The job blocks of a workflow, keyed by job id, each as its lines below the id. */
+function jobBlocks(workflow: string): Map<string, string[]> {
+  const blocks = new Map<string, string[]>();
+  let current: string | undefined;
+  for (const line of topLevelBlock(workflow, 'jobs')) {
+    const id = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line)?.[1];
+    if (id) {
+      current = id;
+      blocks.set(id, []);
+    } else if (current) {
+      blocks.get(current)?.push(line);
+    }
+  }
+  return blocks;
+}
+
+/** The check name a job reports: its `name:` when set, else its id. */
+function checkName(id: string, body: string[]): string {
+  const explicit = /^ {4}name:\s*(.+?)\s*$/m.exec(body.join('\n'))?.[1];
+  return explicit ? explicit.replace(/^(['"])(.*)\1$/, '$2') : id;
+}
+
+interface ReportedWorkflow {
+  checks: string[];
+  /** True when any job in the workflow carries a job-level `if:` and so can be skipped. */
+  hasSkippableJob: boolean;
+}
+
+/** Workflow file -> the checks it reports, for every workflow triggered by pull_request. */
+function pullRequestWorkflows(): Map<string, ReportedWorkflow> {
+  const result = new Map<string, ReportedWorkflow>();
+  for (const file of readdirSync(workflowDir).filter((name) => name.endsWith('.yml')).sort()) {
+    const text = readFileSync(join(workflowDir, file), 'utf8');
+    if (!topLevelBlock(text, 'on').some((line) => /^ {2}pull_request:/.test(line))) continue;
+    const blocks = [...jobBlocks(text)];
+    result.set(file, {
+      checks: blocks.map(([id, body]) => checkName(id, body)),
+      hasSkippableJob: blocks.some(([, body]) => body.some((line) => /^ {4}if:/.test(line))),
+    });
+  }
+  return result;
+}
+
+/** The README's per-workflow bullets: workflow file -> the backticked check names listed on it. */
+function readmeChecks(readmeSection: string): Map<string, string[]> {
+  const result = new Map<string, string[]>();
+  for (const line of readmeSection.split('\n')) {
+    const match = /^\s+- `\.github\/workflows\/([\w.-]+\.yml)`: (.+)$/.exec(line);
+    if (match?.[1] && match[2]) {
+      result.set(match[1], [...match[2].matchAll(/`([^`]+)`/g)].map((token) => token[1] ?? ''));
+    }
+  }
+  return result;
 }
 
 describe('CODEOWNERS routes every path, and the guarded baseline paths explicitly, to the owner', () => {
@@ -300,11 +337,37 @@ describe('README documents the repository controls without overstating them', ()
     assert.doesNotMatch(text, /this change (does not|doesn't) make/i);
   });
 
-  for (const check of reportedChecks) {
-    test(`names the reported check ${check}`, () => {
-      assert.ok(readmeSection().includes(`\`${check}\``));
-    });
-  }
+  test('lists, per workflow, exactly the checks that the pull request workflows define', () => {
+    const derived = pullRequestWorkflows();
+    assert.ok(derived.has('actionlint.yml'), 'actionlint.yml is not a pull request workflow');
+    const documented = readmeChecks(readmeSection());
+    assert.deepEqual([...documented.keys()].sort(), [...derived.keys()].sort());
+    for (const [file, { checks }] of derived) {
+      assert.deepEqual(
+        [...(documented.get(file) ?? [])].sort(),
+        [...checks].sort(),
+        `README checks for ${file} differ from the job names in that workflow`,
+      );
+    }
+  });
+
+  test('marks every workflow that has a skippable job as skipped by design on its bullet', () => {
+    const lines = readmeSection().split('\n');
+    for (const [file, { hasSkippableJob }] of pullRequestWorkflows()) {
+      const bulletLine = lines.find((line) => line.includes(`\`.github/workflows/${file}\`:`)) ?? '';
+      assert.notEqual(bulletLine, '', `no README bullet for ${file}`);
+      assert.equal(/skipped/i.test(bulletLine), hasSkippableJob, `skip note mismatch for ${file}`);
+    }
+  });
+
+  test('says the list covers only checks defined in this repository\'s workflows and that some are skipped by design', () => {
+    const text = readmeSection();
+    assert.match(text, /only checks defined in this repository's workflows/);
+    assert.match(text, /skipped by design/);
+    assert.match(text, /draft/i);
+    assert.match(text, /Dependabot/);
+    assert.match(text, /release-bot/);
+  });
 
   test("says which checks are required, and whether a verdict approval is technically enforced, is configured in branch protection settings", () => {
     assert.ok(
@@ -315,27 +378,91 @@ describe('README documents the repository controls without overstating them', ()
   });
 });
 
-describe('every reported check name exists in a workflow', () => {
-  const workflowDir = join(repoRoot, '.github/workflows');
-  const jobIds = (): Set<string> => {
-    const names = new Set<string>();
-    for (const file of reportingWorkflows) {
-      const text = readFileSync(join(workflowDir, file), 'utf8');
-      for (const line of topLevelBlock(text, 'jobs')) {
-        const job = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
-        if (job?.[1]) names.add(job[1]);
-        const explicit = /^ {4}name:\s*(.+?)\s*$/.exec(line);
-        if (explicit?.[1]) names.add(explicit[1]);
-      }
-    }
-    return names;
+describe('AGENTS.md describes the CI jobs that the workflows really define', () => {
+  const agentsCiSection = (): string => {
+    const text = readFileSync(join(repoRoot, 'AGENTS.md'), 'utf8');
+    const start = text.indexOf('### CI Workflow (Automatic)');
+    const end = text.indexOf('\n### ', start + 1);
+    return start === -1 ? '' : text.slice(start, end === -1 ? undefined : end);
   };
 
-  for (const check of reportedChecks) {
-    test(`${check} is a job id or job name in a pull request workflow`, () => {
-      assert.ok(jobIds().has(check), `no workflow job reports "${check}"`);
+  test('names every check a pull request workflow defines', () => {
+    const section = agentsCiSection();
+    assert.notEqual(section, '');
+    for (const { checks } of pullRequestWorkflows().values()) {
+      for (const check of checks) {
+        assert.ok(section.includes(`\`${check}\``), `AGENTS.md CI section does not name ${check}`);
+      }
+    }
+  });
+
+  test('does not describe publishing paths that no workflow has', () => {
+    const allWorkflows = readdirSync(workflowDir)
+      .map((file) => readFileSync(join(workflowDir, file), 'utf8'))
+      .join('\n');
+    const agents = readFileSync(join(repoRoot, 'AGENTS.md'), 'utf8');
+    if (!/NPM_TOKEN/.test(allWorkflows)) assert.doesNotMatch(agents, /NPM_TOKEN/);
+    if (!/--provenance|npmjs\.org/.test(allWorkflows)) {
+      assert.doesNotMatch(agents, /npm with provenance/i);
+    }
+    if (!/release:\s*\n\s+types:/.test(allWorkflows)) {
+      assert.doesNotMatch(agents, /GitHub release published/i);
+    }
+    assert.doesNotMatch(agents, /Node\.js versions \(18, 20, 22\)/);
+  });
+});
+
+describe('the CI test command runs this test file', () => {
+  const testScript = (): string => {
+    const manifest = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as {
+      scripts: Record<string, string>;
+    };
+    return manifest.scripts.test ?? '';
+  };
+
+  test('this file is at the path the README names', () => {
+    assert.equal(existsSync(join(repoRoot, thisTestPath)), true);
+    assert.equal(basename(thisTestPath), 'repo-controls.test.ts');
+  });
+
+  test('the npm test script runs the node test runner over a find that returns this file', () => {
+    const script = testScript();
+    assert.match(script, /^tsx --test \$\(find /);
+    assert.doesNotMatch(script, /-not\s|!\s+-(path|name)|--exclude|--test-skip|--test-name-pattern/);
+    const findCommand = /\$\((find [^)]*)\)/.exec(script)?.[1];
+    assert.ok(findCommand, 'no find command in the test script');
+    const found = execFileSync('sh', ['-c', findCommand], { cwd: repoRoot, encoding: 'utf8' })
+      .split('\n')
+      .filter((line) => line !== '');
+    assert.ok(found.includes(thisTestPath), `find (${findCommand}) does not return ${thisTestPath}`);
+  });
+
+  /** Steps of one job, as raw blocks. */
+  const stepsOf = (file: string, jobId: string): string[] => {
+    const body = jobBlocks(readFileSync(join(workflowDir, file), 'utf8')).get(jobId);
+    assert.ok(body, `${file} has no job ${jobId}`);
+    return body
+      .join('\n')
+      .split(/^ {6}- /m)
+      .slice(1);
+  };
+
+  for (const [file, jobId] of [
+    ['ci.yml', 'test'],
+    ['main-validation.yml', 'validate'],
+  ] as const) {
+    test(`${file} job ${jobId} runs npm test in an unconditional step`, () => {
+      const testStep = stepsOf(file, jobId).find((step) => /^\s+run: npm test\s*$/m.test(step));
+      assert.ok(testStep, `no npm test step in ${file} job ${jobId}`);
+      assert.doesNotMatch(testStep, /^\s+if:/m);
     });
   }
+
+  test('the ci.yml test job itself is not conditional', () => {
+    const body = jobBlocks(readFileSync(join(workflowDir, 'ci.yml'), 'utf8')).get('test') ?? [];
+    assert.notEqual(body.length, 0);
+    assert.equal(body.filter((line) => /^ {4}if:/.test(line)).length, 0);
+  });
 });
 
 describe('actionlint workflow reports on every pull request and runs a pinned, verified tool', () => {
@@ -372,6 +499,12 @@ describe('actionlint workflow reports on every pull request and runs a pinned, v
       code(topLevelBlock(workflow, 'permissions')).map((line) => line.trim()),
       ['contents: read'],
     );
+  });
+
+  test('the actionlint job has no job-level permissions key, so only the top-level contents: read applies', () => {
+    const body = jobBlocks(readWorkflow()).get('actionlint') ?? [];
+    assert.notEqual(body.length, 0, 'actionlint job missing');
+    assert.equal(body.filter((line) => /^\s*permissions:/.test(line)).length, 0);
   });
 
   test('has exactly one job with id actionlint, with no name and no if', () => {
