@@ -40,6 +40,15 @@ const guardedPaths = [
 const fillInLabels = ['Head sha:', 'CI run (exact head):', 'Panel started:', 'Judge session ids:'];
 const judges = ['code', 'test', 'doc', 'security', 'changes-manifest'];
 
+/** The merge requirement as process policy, worded identically in every doc that states it. */
+const mergePolicy =
+  'This is process policy: a merge needs a registered verdict-marker approval from an authorized actor plus green required checks, never green CI alone.';
+const enforcementCaveat =
+  "Which checks are required, and whether a verdict approval is technically enforced, is configured in the repository's branch protection settings, not by this repository's files.";
+
+/** Docs and templates this change touches that state the merge requirement. */
+const mergePolicyDocs = ['README.md', 'AGENTS.md', 'CONTRIBUTING.md', '.github/PULL_REQUEST_TEMPLATE.md'];
+
 const workflowDir = join(repoRoot, '.github/workflows');
 
 /** Repo-relative path of this test file, as the README and the CI wiring name it. */
@@ -302,6 +311,12 @@ describe('pull request template carries the verdict gate', () => {
     assert.doesNotMatch(mergeItem, /declared verdict-marker registry/i);
   });
 
+  test('the Verdict gate states the merge requirement as process policy with the enforcement caveat', () => {
+    const mergeItem = bullet(gate(), /verdict-marker approval/i);
+    assert.ok(mergeItem.includes(mergePolicy), 'merge policy sentence missing or reworded');
+    assert.ok(mergeItem.includes(enforcementCaveat), 'enforcement caveat missing or reworded');
+  });
+
   for (const label of fillInLabels) {
     test(`the Verdict gate has the fill-in label ${label} as a bullet, so each renders on its own line`, () => {
       assert.ok(
@@ -376,6 +391,12 @@ describe('README documents the repository controls without overstating them', ()
     assert.ok(text.includes('Any new commit voids prior verdicts.'));
   });
 
+  test('pins the merge-policy sentence and the enforcement caveat exactly', () => {
+    const text = readmeSection();
+    assert.ok(text.includes(mergePolicy));
+    assert.ok(text.includes(enforcementCaveat));
+  });
+
   test('does not say the required checks are listed, and never claims a verdict approval is enforced', () => {
     const text = readmeSection();
     assert.ok(text.includes('It does not say which of them are required;'));
@@ -437,6 +458,79 @@ describe('README documents the repository controls without overstating them', ()
         "Which checks are required, and whether a verdict approval is technically enforced, is configured in the repository's branch protection settings, not by this repository's files.",
       ),
     );
+  });
+});
+
+describe('docs state the merge requirement only as process policy, and name no stale commands', () => {
+  const read = (file: string): string => readFileSync(join(repoRoot, file), 'utf8');
+
+  for (const file of mergePolicyDocs) {
+    test(`${file} words the merge requirement as process policy with the enforcement caveat`, () => {
+      const text = read(file);
+      assert.ok(text.includes(mergePolicy), `${file} lacks the process-policy merge sentence`);
+      assert.ok(text.includes(enforcementCaveat), `${file} lacks the enforcement caveat`);
+    });
+
+    test(`${file} never states the merge requirement without the process-policy qualifier`, () => {
+      const text = read(file);
+      const requirement = (text.match(/a merge needs a registered verdict-marker approval/gi) ?? []).length;
+      const qualified = text.split(mergePolicy).length - 1;
+      assert.ok(requirement > 0, `${file} does not state the merge requirement`);
+      assert.equal(qualified, requirement, `${file} states the merge requirement as fact`);
+    });
+  }
+
+  test('package.json has a compile script and no build script, so npm run build is stale', () => {
+    const manifest = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
+    assert.ok(manifest.scripts.compile);
+    assert.equal(manifest.scripts.build, undefined);
+  });
+
+  for (const file of [...mergePolicyDocs, '.github/workflows/actionlint.yml']) {
+    test(`${file} does not reference npm run build`, () => {
+      assert.doesNotMatch(read(file), /npm run build\b/);
+    });
+  }
+
+  test('the AGENTS.md verification lists are numbered without gaps', () => {
+    const lines = section(read('AGENTS.md'), 'Verification Before Completion').split('\n');
+    const numbers = lines.map((line) => /^(\d+)\. /.exec(line)?.[1]).filter((n): n is string => !!n).map(Number);
+    assert.ok(numbers.length > 0);
+    assert.deepEqual(
+      numbers,
+      numbers.map((_, index) => index + 1),
+    );
+  });
+});
+
+describe('every GitHub App token step passes app-id and none passes client-id', () => {
+  const appTokenSteps = (): { file: string; step: string }[] =>
+    readdirSync(workflowDir)
+      .filter((file) => file.endsWith('.yml'))
+      .flatMap((file) => {
+        const text = readWorkflowFile(file);
+        return [...jobBlocks(text).keys()].flatMap((jobId) =>
+          jobSteps(text, jobId)
+            .filter((step) => /uses: actions\/create-github-app-token@/.test(step))
+            .map((step) => ({ file, step })),
+        );
+      });
+
+  test('there are GitHub App token steps to check', () => {
+    assert.ok(appTokenSteps().length > 0);
+  });
+
+  test('each passes app-id from a secret and no client-id', () => {
+    for (const { file, step } of appTokenSteps()) {
+      assert.match(step, /^\s+app-id: \$\{\{ secrets\.GH_APP_ID \}\}$/m, `${file}: app-id missing`);
+      assert.doesNotMatch(step, /client-id/, `${file}: still passes client-id`);
+    }
+  });
+
+  test('no workflow mentions client-id at all', () => {
+    for (const file of readdirSync(workflowDir).filter((name) => name.endsWith('.yml'))) {
+      assert.doesNotMatch(readWorkflowFile(file), /client-id/, `${file} mentions client-id`);
+    }
   });
 });
 
@@ -529,7 +623,7 @@ describe('actionlint workflow reports on every pull request and runs a pinned, v
     assert.match(readWorkflow(), /^name: actionlint\s*$/m);
   });
 
-  test('pull_request is bare: no paths, branches, or types filter, so the required check always reports', () => {
+  test('pull_request is bare: no paths, branches, or types filter, so the check reports on every PR even if it is made required', () => {
     const onBlock = topLevelBlock(readWorkflow(), 'on');
     const at = onBlock.findIndex((line) => /^ {2}pull_request:\s*$/.test(line));
     assert.notEqual(at, -1, 'pull_request trigger missing or not bare');
@@ -541,6 +635,12 @@ describe('actionlint workflow reports on every pull request and runs a pinned, v
     const onText = topLevelBlock(readWorkflow(), 'on').join('\n');
     assert.match(onText, /^ {2}push:\s*\n {4}branches: \[main\]\s*$/m);
     assert.match(onText, /^ {2}workflow_dispatch: \{\}\s*$/m);
+  });
+
+  test('the trigger comment says a filter would matter if the check is made required, not that it already is', () => {
+    const workflow = readWorkflow().replace(/\n\s*# /g, ' ');
+    assert.ok(workflow.includes('if this check is made required in branch protection'));
+    assert.doesNotMatch(workflow, /\b(is|are) (a )?required check/i);
   });
 
   test('never uses pull_request_target or workflow_run', () => {

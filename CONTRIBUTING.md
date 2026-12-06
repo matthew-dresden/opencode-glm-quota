@@ -341,7 +341,7 @@ Brief description of changes
 - [ ] My changes generate no new warnings
 ```
 
-The template in `.github/PULL_REQUEST_TEMPLATE.md` ends with a `## Verdict gate` section: a PR stays draft until the code, test, doc, security, and changes-manifest judge verdicts all cover the current head, and any new commit voids prior verdicts. A merge needs a registered verdict-marker approval from an authorized actor plus green required checks, never green CI alone. Fill in the `Head sha:`, `CI run (exact head):`, `Panel started:`, and `Judge session ids:` lines.
+The template in `.github/PULL_REQUEST_TEMPLATE.md` ends with a `## Verdict gate` section: a PR stays draft until the code, test, doc, security, and changes-manifest judge verdicts all cover the current head, and any new commit voids prior verdicts. This is process policy: a merge needs a registered verdict-marker approval from an authorized actor plus green required checks, never green CI alone. Which checks are required, and whether a verdict approval is technically enforced, is configured in the repository's branch protection settings, not by this repository's files. Fill in the `Head sha:`, `CI run (exact head):`, `Panel started:`, and `Judge session ids:` lines.
 
 ### Automated Checks
 

@@ -63,7 +63,7 @@ Describe how you tested this change:
 - [ ] All tests pass locally: `npm run test`
 - [ ] Test coverage meets 85% threshold
 - [ ] No new lint warnings: `npm run lint`
-- [ ] Build succeeds: `npm run build`
+- [ ] Build succeeds: `npm run compile`
 
 ### Manual Testing
 
@@ -145,7 +145,7 @@ Add any other context about the PR here.
 
 - [ ] This PR stays draft until all five judge verdicts (code, test, doc, security, changes-manifest) cover the current head.
 - [ ] Any new commit voids all prior verdicts; the panel runs again on the new head.
-- [ ] A merge needs a registered verdict-marker approval from an authorized actor plus green required checks, never green CI alone. The registry of markers and authorized actors is declared by the repository owner outside this repository.
+- [ ] This is process policy: a merge needs a registered verdict-marker approval from an authorized actor plus green required checks, never green CI alone. Which checks are required, and whether a verdict approval is technically enforced, is configured in the repository's branch protection settings, not by this repository's files. The registry of markers and authorized actors is declared by the repository owner outside this repository.
 
 - Head sha:
 - CI run (exact head):

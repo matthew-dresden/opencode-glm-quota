@@ -1,9 +1,9 @@
 name: actionlint
 
 on:
-  # Never add a paths, branches, or types filter to pull_request: a required
-  # check skipped by a filter never reports, which blocks merging every PR that
-  # touches no workflow file.
+  # Never add a paths, branches, or types filter to pull_request: if this check
+  # is made required in branch protection, a check skipped by a filter never
+  # reports, which would block merging every PR that touches no workflow file.
   pull_request:
   push:
     branches: [main]

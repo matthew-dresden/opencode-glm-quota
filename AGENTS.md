@@ -29,7 +29,7 @@ git config user.email "227569314+guyinwonder168@users.noreply.github.com"
 
 ```bash
 # Build TypeScript to JavaScript
-npm run build
+npm run compile
 
 # Clean build artifacts
 npm run clean
@@ -83,7 +83,7 @@ Which checks are required is configured in the repository's branch protection se
 ### Pull Requests and Code Owners
 
 - `.github/CODEOWNERS` routes review requests to the owner; it blocks a merge only when "Require review from Code Owners" is enabled in branch protection, a setting configured outside this repository's files. `tests/repo-controls/repo-controls.test.ts` checks it.
-- The PR template ends with a `## Verdict gate`: a PR stays draft until the code, test, doc, security, and changes-manifest judge verdicts cover the current head, and any new commit voids prior verdicts. A merge needs a registered verdict-marker approval from an authorized actor plus green required checks, never green CI alone.
+- The PR template ends with a `## Verdict gate`: a PR stays draft until the code, test, doc, security, and changes-manifest judge verdicts cover the current head, and any new commit voids prior verdicts. This is process policy: a merge needs a registered verdict-marker approval from an authorized actor plus green required checks, never green CI alone. Which checks are required, and whether a verdict approval is technically enforced, is configured in the repository's branch protection settings, not by this repository's files.
 
 ### Release Workflows
 
@@ -371,7 +371,7 @@ Rules:
 # TDD cycle commands
 npm run test -- path/to/test.test.ts   # Run specific test (RED check)
 npm run test                            # Run all tests (GREEN verification)
-npm run build                           # Ensure compiles
+npm run compile                         # Ensure compiles
 ```
 
 **Reference:**
@@ -521,7 +521,7 @@ Rules:
 
 **Local Testing:**
 Always run these before pushing:
-1. `npm run build` - Ensure TypeScript compiles without errors
+1. `npm run compile` - Ensure TypeScript compiles without errors
 2. `npm run lint` - Check for linting issues
 3. `npm run test` - Verify all tests pass
 4. Manual test: `/glm_quota` command in OpenCode
@@ -533,9 +533,9 @@ After pushing, verify GitHub Actions workflow:
 
 **Before Publishing:**
 Releases are cut by automation:
-8. All CI checks must pass
-9. Do not edit the `package.json` version or `CHANGELOG.md` by hand; the release PR updates them (`version-immutability` fails a PR that changes the version)
-10. Merge the release PR that `main-validation.yml` opens; `tag-release.yml` then tags and creates the GitHub release
+7. All CI checks must pass
+8. Do not edit the `package.json` version or `CHANGELOG.md` by hand; the release PR updates them (`version-immutability` fails a PR that changes the version)
+9. Merge the release PR that `main-validation.yml` opens; `tag-release.yml` then tags and creates the GitHub release
 
 ## Common Pitfalls
 - ❌ Adding "Bearer " prefix to Authorization header
