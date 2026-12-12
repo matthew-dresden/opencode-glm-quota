@@ -1,29 +1,36 @@
 #!/bin/bash
-# pre-push hook: gitleaks full scan of repository history.
-# Rejects the push when any commit in history matches a secret rule.
+# pre-push hook: delegates to scripts/security/scan-push-range.sh, which
+# scans only the commits the push transfers (AzDO 2982, owner approved
+# 2026-12-08) with --redact against the repository's .gitleaks.toml. The
+# full history of every ref is still scanned by CI
+# (.github/workflows/security.yml), so a missing local hook cannot skip
+# the gate.
 #
-# Remediation: real credentials come from AWS SSM Parameter Store /
+# House rule: no secret-shaped material (real, test, or synthetic) in code
+# or history, ever. Real credentials come from AWS SSM Parameter Store /
 # Secrets Manager at runtime; test crypto material and dummy tokens are
 # generated at runtime and never stored in the tree.
+#
+# Located relative to this hook so it works from any cwd or worktree; the
+# scan resolves the toplevel itself, so no cd is needed here.
 set -euo pipefail
-cd "$(git rev-parse --show-toplevel)"
 
-GITLEAKS="$(command -v gitleaks || true)"
-if [ -z "$GITLEAKS" ]; then
-  if [ -x "$HOME/.local/bin/gitleaks" ]; then
-    GITLEAKS="$HOME/.local/bin/gitleaks"
-  else
-    echo "ERROR: gitleaks not found on PATH or at \$HOME/.local/bin/gitleaks." >&2
-    echo "Install gitleaks 8.30.1 from https://github.com/gitleaks/gitleaks/releases," >&2
-    echo "then re-run the push." >&2
-    exit 1
-  fi
-fi
+hook_dir="$(cd "$(dirname "$0")" && pwd)"
 
-if ! "$GITLEAKS" detect --config .gitleaks.toml --redact; then
-  echo "ERROR: gitleaks findings in repository history; push rejected." >&2
-  echo "Remediation: fetch real secrets at runtime from AWS SSM Parameter Store or" >&2
-  echo "Secrets Manager; generate test material at runtime; purge the finding" >&2
-  echo "from history before pushing." >&2
+if ! bash "$hook_dir/../scripts/security/scan-push-range.sh"; then
+  cat >&2 <<'MSG'
+
+SECRET-SHAPED MATERIAL FOUND IN THE PUSHED RANGE (OR THE SCAN COULD NOT RUN): PUSH BLOCKED.
+Remediation:
+  - Never reintroduce keys, tokens, or credentials, real, test, or synthetic.
+    Real credentials are fetched at runtime from AWS SSM Parameter Store or
+    Secrets Manager; test crypto material and dummy tokens are generated at
+    runtime and never stored in the tree.
+  - The full history of every ref is still scanned by CI
+    (.github/workflows/security.yml) on the next branch or PR run; a finding
+    outside this push's range is caught there.
+  - Purging history (git filter-repo) is only for real secrets, and only as
+    an owner decision. See scripts/security/README.md.
+MSG
   exit 1
 fi
