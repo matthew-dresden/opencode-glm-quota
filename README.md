@@ -336,6 +336,7 @@ We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guid
   - `.github/workflows/security.yml`: `gitleaks`
   - `.github/workflows/actionlint.yml`: `actionlint` (runs on every pull request with no path filter, so it always reports)
   - `.github/workflows/automerge.yml`: `enable-automerge` (skipped for draft and Dependabot PRs)
+  - `.github/workflows/verdict-gate.yml`: `verdict-gate` (the release kit's dual-gate merge check, fail-closed until the owner declares the verdict writer and the judge panel posts a verdict attesting the current head)
   - `.github/workflows/dependabot-auto-merge.yml`: `dependabot-auto-merge` (skipped unless the PR is a non-draft Dependabot PR)
 
 ## License
