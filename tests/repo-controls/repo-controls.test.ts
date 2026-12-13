@@ -162,7 +162,7 @@ function pullRequestWorkflows(): Map<string, ReportedWorkflow> {
   const result = new Map<string, ReportedWorkflow>();
   for (const file of readdirSync(workflowDir).filter((name) => name.endsWith('.yml')).sort()) {
     const text = readWorkflowFile(file);
-    if (!topLevelBlock(text, 'on').some((line) => /^ {2}pull_request:/.test(line))) continue;
+    if (!topLevelBlock(text, 'on').some((line) => /^ {2}pull_request(?:_target)?:/.test(line))) continue;
     const blocks = [...jobBlocks(text)];
     result.set(file, {
       checks: blocks.map(([id, body]) => checkName(id, body)),
@@ -734,5 +734,25 @@ describe('actionlint workflow reports on every pull request and runs a pinned, v
     const last = steps[steps.length - 1] ?? '';
     assert.match(last, /shell: bash/);
     assert.match(last, /run: \.\/actionlint -color\s*$/);
+  });
+});
+
+describe('the verdict gate\'s required-checks input mirrors the emitted checks', () => {
+  test('the gate requires exactly the emitted checks minus the documented exclusions', () => {
+    const text = readWorkflowFile('verdict-gate.yml');
+    const match = /^ *required-checks: "([^"]+)"/m.exec(text);
+    assert.ok(match, 'verdict-gate.yml carries a quoted required-checks input');
+    const gate = match![1]!.split(',').map((name) => name.trim()).filter((name) => name !== '');
+    const emitted = new Set([...pullRequestWorkflows().values()].flatMap(({ checks }) => checks));
+    // The gate cannot attest itself (its own run is in flight while it runs);
+    // version-immutability is skipped by design for release-bot PRs; the
+    // automerge enablement checks are not branch-protection required.
+    const exclusions = new Set(['version-immutability', 'enable-automerge', 'dependabot-auto-merge', 'verdict-gate']);
+    const expected = [...emitted].filter((name) => !exclusions.has(name)).sort();
+    assert.deepEqual([...gate].sort(), expected);
+  });
+
+  test('comment re-runs stay guarded to pull-request comments', () => {
+    assert.ok(readWorkflowFile('verdict-gate.yml').includes('github.event.issue.pull_request != null'), 'the issue_comment guard must stay in the job\'s if');
   });
 });
