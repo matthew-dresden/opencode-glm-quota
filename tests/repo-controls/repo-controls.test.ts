@@ -162,7 +162,7 @@ function pullRequestWorkflows(): Map<string, ReportedWorkflow> {
   const result = new Map<string, ReportedWorkflow>();
   for (const file of readdirSync(workflowDir).filter((name) => name.endsWith('.yml')).sort()) {
     const text = readWorkflowFile(file);
-    if (!topLevelBlock(text, 'on').some((line) => /^ {2}pull_request:/.test(line))) continue;
+    if (!topLevelBlock(text, 'on').some((line) => /^ {2}pull_request(?:_target)?:/.test(line))) continue;
     const blocks = [...jobBlocks(text)];
     result.set(file, {
       checks: blocks.map(([id, body]) => checkName(id, body)),
