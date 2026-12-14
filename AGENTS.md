@@ -88,9 +88,9 @@ Which checks are required is configured in the repository's branch protection se
 
 ### Release Workflows
 
-- `main-validation.yml` (push to `main`): `skip-check` detects a release commit; `validate` runs lint, compile, `npm test`, the license check, and the tarball check; `release-pr` calculates the next version and opens a release PR.
-- `tag-release.yml` (push to `main`, or manual `workflow_dispatch`): the `tag` job tags a merged release commit and creates the GitHub release from `CHANGELOG.md`.
-- `publish` (in `tag-release.yml`) is the only registry-publish path. It runs only on a manual `workflow_dispatch` when the repository variable `REGISTRY_READY` is `'true'`, and publishes to GitHub Packages with `GITHUB_TOKEN`. Nothing publishes to npm.
+- `main-validation.yml` (push to `main`): `skip-check` detects a release commit; `validate` runs lint, compile, `npm test`, the license check, and the tarball check on every other push.
+- `release.yml`: the release flow - a SHA-pinned caller of the shared release kit's reusable workflow (`matthew-dresden/opencode-release-kit`, AzDO #2962). Every push of conventional commits to `main` opens or refreshes the `chore(release): vX.Y.Z` pull request; the release PR's merge tags `vX.Y.Z` (immutable; tags come only from the release automation) and creates the GitHub release with notes generated from the merged pull requests. The caller passes the existing `GH_APP_ID`/`GH_APP_PRIVATE_KEY` repo secrets as the named `app-id`/`app-private-key` workflow-call secrets (never `secrets: inherit`); `tests/release-caller.test.ts` pins the kit-pin/kit-ref equality.
+- `publish` (in `release.yml`) is the only registry-publish path, moved verbatim from tag-release.yml. It runs only on a manual `workflow_dispatch` when the repository variable `REGISTRY_READY` is `'true'` (intentionally absent until the canary probe passes), and publishes to GitHub Packages with `GITHUB_TOKEN`. Nothing publishes to npm.
 
 ### CI Status Badge
 
