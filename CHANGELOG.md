@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.2.0] - 2026-12-14
+
+### Fixed
+
+- maskKey applies the zai rule verbatim - nothing below 16 code points, at most the last 4 above, no leading key material (AzDO 3150, round 5) (#44)
+- the pre-push secret scan is scoped to the pushed range (AzDO 2982) (#41)
+
+### Maintenance
+
+- the automerge arms only on a verdict marker attesting the current head (AzDO #3115) (#45)
+- bump brace-expansion from 2.1.4 to 2.1.8 (#37)
+- bump the minor-and-patch group across 1 directory with 4 updates (#40)
+- bump cross-spawn from 7.0.6 to 7.1.2 (#36)
+- the caller rides pull_request - pull_request_target is platform-blocked (#43)
+- add the release kit verdict gate caller (AzDO #2979) (#42)
+- report actionlint on every PR and add CODEOWNERS and a verdict-gate PR template (#38)
+
 ## [2.1.1] - 2026-11-29
 
 ### Maintenance
