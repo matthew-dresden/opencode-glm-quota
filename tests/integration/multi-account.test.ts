@@ -18,7 +18,9 @@
  *   3. Isolation: one account's API failure renders as a loud error section
  *      naming that provider id and the failure; the other account's section
  *      still renders. No silent skips.
- *   4. Masking: keys never appear in output; masked first4/last4 forms do.
+ *   4. Masking: keys never appear in output; above the 16-code-point minimum
+ *      a mask shows at most the last 4 characters (`****...dddd`) and never
+ *      any leading key material.
  *
  * Hermeticity pattern (established in provider-id-resolution.test.ts and
  * markdown-output.test.ts): credential-gate tests swap HOME to a temp dir
@@ -44,11 +46,11 @@ type ToolExecutor = {
   execute: (args?: Record<string, unknown>, context?: Record<string, unknown>) => Promise<string> | string;
 };
 
-// Fabricated keys: first4/last4 are distinct so masked forms are assertable.
+// Fabricated keys: last-4 distinctness makes masks assertable; first-4
+// distinctness makes the no-leading-material check meaningful.
 const BRIM_KEY = 'brim0fake0000key9999zzzz';
-const BRIM_MASK = 'brim...zzzz';
 const ACCORDION_KEY = 'acco0fake0000key9999yyyy';
-const ACCORDION_MASK = 'acco...yyyy';
+const ACCORDION_MASK = '****...yyyy';
 
 const ENV_KEYS = ['ZAI_API_KEY', 'ZHIPU_API_KEY', 'ZHIPUAI_API_KEY'];
 
@@ -362,7 +364,7 @@ describe('Integration: multi-account zai-max discovery and rendering', () => {
       );
     });
 
-    test('keys are masked to first4/last4 and never printed raw', async () => {
+    test('keys are masked to the last 4 characters with no leading key material and never printed raw', async () => {
       await runWithMockedHttps(
         {
           'zai-max-brim': { type: 'api', key: BRIM_KEY },
@@ -384,6 +386,16 @@ describe('Integration: multi-account zai-max discovery and rendering', () => {
           assert.ok(
             result.includes(`- **Key**: ${ACCORDION_MASK}`),
             `failing section identifies its credential via masked key: ${result}`
+          );
+          // The rendered credential line itself must carry no leading key
+          // material. (The whole result may legitimately contain the provider
+          // NAME - "zai-max-accordion" shares "acco" with the fake key - so
+          // the no-leading-fragment check is scoped to the Key line.)
+          const keyLine = result.split('\n').find((line) => line.startsWith('- **Key**:'));
+          assert.ok(keyLine, `a Key line is rendered: ${result}`);
+          assert.ok(
+            !keyLine.includes(ACCORDION_KEY.slice(0, 4)),
+            `the Key line shows no leading key material: ${keyLine}`
           );
         }
       );
