@@ -59,7 +59,12 @@ export default {
   account only and never masks the other accounts. When no auth.json account
   exists, the `ZAI_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY`
   environment variables remain the dev/testing fallback. API keys are never
-  printed; they are masked to first4/last4 wherever one would appear.
+  printed: wherever one would appear it is masked per the zai plugin's rule
+  (AzDO 3150; the rule's source of truth is the zai plugin's `maskKey`) —
+  a key shorter than 16 Unicode code points shows nothing at all (`****`);
+  a key of 16 or more code points shows at most its last 4 characters
+  (e.g. `****...dddd`) and never any leading key material. Characters are
+  counted and sliced by Unicode code points, not UTF-16 units.
 
 ### Installing under opencode v2
 
