@@ -751,12 +751,21 @@ describe('the verdict gate\'s required-checks input mirrors the emitted checks',
     // reports them) and are declared in the codeqlRequiredChecks constant.
     const exclusions = new Set(['version-immutability', 'enable-automerge', 'dependabot-auto-merge', 'verdict-gate']);
     // CodeQL default setup emits these check runs from the platform's
-    // configuration, not from a workflow file; main's branch protection requires
-    // them, so the gate's verdict must attest them too.
-    const codeqlRequiredChecks = ['Analyze (actions)', 'Analyze (javascript-typescript)', 'Analyze (python)', 'CodeQL'];
+    // configuration, not from a workflow file; main's branch protection
+    // requires them, so the gate's verdict must attest them too. The CodeQL
+    // summary check stays out: it concludes neutral on some release-bot pull
+    // requests and on every Dependabot pull request, and the gate action
+    // refuses every conclusion but success.
+    const codeqlRequiredChecks = ['Analyze (actions)', 'Analyze (javascript-typescript)', 'Analyze (python)'];
     const reportedMinusExclusions = [...emitted].filter((name) => !exclusions.has(name));
     const expected = [...reportedMinusExclusions, ...codeqlRequiredChecks].sort();
     assert.deepEqual([...gate].sort(), expected);
+    // The three by-construction exclusions must stay out of the input:
+    // the gate cannot attest its own run, and it refuses skipped and
+    // neutral conclusions that branch protection counts as passing.
+    for (const name of ['verdict-gate', 'version-immutability', 'CodeQL']) {
+      assert.ok(!gate.includes(name), `the gate must not list ${name}`);
+    }
   });
 
   test('the gate never skips: sole pull_request trigger with the labeled type, no issue_comment re-run, no job-level if', () => {
