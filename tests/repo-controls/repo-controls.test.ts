@@ -1,8 +1,9 @@
 /**
  * Repository controls: CODEOWNERS, the pull request template's verdict gate, the
  * README "Repository controls" section, the shape of the actionlint workflow,
- * the verdict gate's required-checks input mirror, and the every-workflow
- * uses: pin check.
+ * the verdict gate's required-checks input mirror, the every-workflow
+ * uses: pin check, and the Dependabot Auto-merge workflow's
+ * GITHUB_TOKEN-only shape.
  *
  * These are plain file assertions (no mocks): each test reads the real files in
  * the working tree, so deleting or weakening a control fails here.
@@ -533,6 +534,22 @@ describe('every GitHub App token step passes app-id and none passes client-id', 
     for (const file of readdirSync(workflowDir).filter((name) => name.endsWith('.yml'))) {
       assert.doesNotMatch(readWorkflowFile(file), /client-id/, `${file} mentions client-id`);
     }
+  });
+});
+
+describe('the Dependabot Auto-merge workflow runs on GITHUB_TOKEN alone', () => {
+  const codeText = (): string => code(readWorkflowFile('dependabot-auto-merge.yml').split('\n')).join('\n');
+
+  test('declares contents and pull-requests write, and nothing else', () => {
+    assert.match(codeText(), /^permissions:\n {2}contents: write\n {2}pull-requests: write\n(?=\S|\n|$)/m);
+  });
+
+  test('mints no App token and reads no secret other than the workflow GITHUB_TOKEN', () => {
+    const text = codeText();
+    assert.doesNotMatch(text, /create-github-app-token/, 'an App mint reads secrets that are empty on a Dependabot-triggered run');
+    assert.doesNotMatch(text, /app-token/, 'no App-token step may feed a command');
+    const secretRefs = [...new Set([...text.matchAll(/secrets\.[A-Za-z_][A-Za-z0-9_]*/g)].map((match) => match[0]))];
+    assert.deepEqual(secretRefs, ['secrets.GITHUB_TOKEN']);
   });
 });
 
