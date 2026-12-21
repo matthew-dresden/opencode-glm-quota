@@ -344,6 +344,7 @@ We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guid
   - `.github/workflows/actionlint.yml`: `actionlint` (runs on every pull request with no path filter, so it always reports)
   - `.github/workflows/automerge.yml`: `enable-automerge` (skipped for draft and Dependabot PRs)
   - `.github/workflows/verdict-gate.yml`: `verdict-gate` (the release kit's dual-gate merge check - never skips: every push and every labeled event runs the full gate fail-closed until the owner declares the verdict writer and the judge panel posts a verdict attesting the current head)
+    The gate's `required-checks` input lists every context main's branch protection requires except the two it cannot attest by construction - `verdict-gate` (its own run is in flight) and `version-immutability` (skipped by design on release-bot PRs) - including the CodeQL default-setup contexts (`Analyze (actions)`, `Analyze (javascript-typescript)`, `Analyze (python)`, `CodeQL`), which no workflow file emits.
   - `.github/workflows/dependabot-auto-merge.yml`: `dependabot-auto-merge` (skipped unless the PR is a non-draft Dependabot PR)
 
 ## License
