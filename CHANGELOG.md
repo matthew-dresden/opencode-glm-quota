@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.3.0] - 2026-12-26
+
+### Maintenance
+
+- pin every action to a commit SHA and align the verdict gate's required checks (AzDO #3114) (#57)
+- the disarm mutation rides gh's typed field (-F), not the raw field (-f) (#54)
+- port the never-skip gate redesign (pull_request-only, kit pin 9971afac) (#53)
+- the verdict-gate resolve-test steps ride GITHUB_TOKEN, not the anonymous quota (the csm #34 precedent shape) (#49)
+- bind the kit pin - advance to fc6b650 and add the gate-pin binding test (zai #33 adjudication follow-up) (#48)
+- the kit caller grants its nested jobs' contents:read request (AzDO #2961) (#47)
+- the release flow rides the shared kit's reusable workflow (AzDO #2962) (#46)
+- v2.2.0 (#39)
+
 ## [2.2.0] - 2026-12-14
 
 ### Fixed
