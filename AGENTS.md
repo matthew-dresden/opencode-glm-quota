@@ -71,7 +71,7 @@ This project uses GitHub Actions for automated CI/CD.
 **Other workflows that report on a pull request:**
 - `gitleaks` (`security.yml`): full-history secret scan
 - `actionlint` (`actionlint.yml`): lints every workflow file with a pinned, checksum-verified actionlint; runs on every pull request with no path filter, so it always reports
-- `enable-automerge` / `dependabot-auto-merge` (`automerge.yml`, `dependabot-auto-merge.yml`): auto-merge enablement; skipped for drafts and for the wrong author
+- `enable-automerge` / `dependabot-auto-merge` / `emit-release-dispatch` (`automerge.yml`, `dependabot-auto-merge.yml`): auto-merge enablement; skipped for drafts and for the wrong author; the emission acts only on a closed+merged Dependabot pull request (it wakes the release dispatch listener, AzDO #3249), so it is skipped on every open pull request
 - `verdict-gate` (`verdict-gate.yml`): the release kit's dual-gate merge check, fail-closed until the owner declares the verdict writer and the judge panel posts a verdict attesting the current head
 
 Which checks are required is configured in the repository's branch protection settings, not by these files.
@@ -91,6 +91,7 @@ Which checks are required is configured in the repository's branch protection se
 - `main-validation.yml` (push to `main`): `skip-check` detects a release commit; `validate` runs lint, compile, `npm test`, the license check, and the tarball check on every other push.
 - `release.yml`: the release flow - a SHA-pinned caller of the shared release kit's reusable workflow (`matthew-dresden/opencode-release-kit`, AzDO #2962). Every push of conventional commits to `main` opens or refreshes the `chore(release): vX.Y.Z` pull request; the release PR's merge tags `vX.Y.Z` (immutable; tags come only from the release automation) and creates the GitHub release with notes generated from the merged pull requests. The caller passes the existing `GH_APP_ID`/`GH_APP_PRIVATE_KEY` repo secrets as the named `app-id`/`app-private-key` workflow-call secrets (never `secrets: inherit`); `tests/release-caller.test.ts` pins the kit-pin/kit-ref equality.
 - `publish` (in `release.yml`) is the only registry-publish path, moved from tag-release.yml (only the job reference and the action pinning changed). It runs only on a manual `workflow_dispatch` when the repository variable `REGISTRY_READY` is `'true'` (intentionally absent until the canary probe passes), and publishes to GitHub Packages with `GITHUB_TOKEN`. Nothing publishes to npm.
+- `release-dispatch-listener.yml`: the post-Dependabot-merge release path (AzDO #3249) - wakes on the `release-merge` `repository_dispatch` that `dependabot-auto-merge.yml` emits after a Dependabot pull request lands, gate-validates the payload, and invokes the shared release kit's release workflow at the pinned sha. The gate job declares the `release-custody` environment, which scopes the App credentials the kit's dispatch arm resolves; `tests/release-dispatch.test.ts` pins the shape (the kit-pin/kit-ref equality, the single trigger, the custody reference, the emitter/listener payload contract).
 
 ### CI Status Badge
 
