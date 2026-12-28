@@ -71,7 +71,7 @@ This project uses GitHub Actions for automated CI/CD.
 **Other workflows that report on a pull request:**
 - `gitleaks` (`security.yml`): full-history secret scan
 - `actionlint` (`actionlint.yml`): lints every workflow file with a pinned, checksum-verified actionlint; runs on every pull request with no path filter, so it always reports
-- `enable-automerge` / `dependabot-auto-merge` (`automerge.yml`, `dependabot-auto-merge.yml`): auto-merge enablement; skipped for drafts and for the wrong author
+- `enable-automerge` / `dependabot-auto-merge` / `emit-release-dispatch` (`automerge.yml`, `dependabot-auto-merge.yml`): auto-merge enablement; skipped for drafts and for the wrong author; the emission acts only on a closed+merged Dependabot pull request (it wakes the release dispatch listener, AzDO #3249), so it is skipped on every open pull request
 - `verdict-gate` (`verdict-gate.yml`): the release kit's dual-gate merge check, fail-closed until the owner declares the verdict writer and the judge panel posts a verdict attesting the current head
 
 Which checks are required is configured in the repository's branch protection settings, not by these files.
